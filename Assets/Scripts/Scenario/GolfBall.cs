@@ -2,11 +2,11 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-namespace GolfD.Gameplay
+namespace GolfD.Scenario
 {
     [RequireComponent(typeof(Rigidbody))]
     [RequireComponent(typeof(SphereCollider))]
-    public class Golfball : MonoBehaviour
+    public class GolfBall : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private Camera gameplayCamera;
@@ -26,7 +26,6 @@ namespace GolfD.Gameplay
         [SerializeField, Min(0f)] private float indicatorHeight = 0.04f;
 
         [Header("Shot Settings")]
-        [SerializeField, Min(0.01f)] private float forceMultiplier = 3f;
         [SerializeField, Min(0.01f)] private float maxShotImpulse = 8f;
         [SerializeField, Min(0f)] private float minPullDistance = 0.05f;
 
@@ -34,28 +33,34 @@ namespace GolfD.Gameplay
         [SerializeField, Min(0f)] private float deceleration = 0.5f;
         [SerializeField, Min(0f)] private float stopSpeedThreshold = 0.05f;
 
-        [Header("Ground Detection")]
+        [Header("Collision Detection")]
         [SerializeField] private LayerMask groundLayerMask;
+        [SerializeField] private LayerMask obstacleLayerMask;
         [SerializeField, Min(0f)] private float groundDetectionDistance = 0.15f;
+
+        [Header("Wall Detection")]
+        [SerializeField, Min(0f)] private float minimumWallImpactSpeed = 0.05f;
+        [SerializeField, Range(0f, 1f)] private float wallBounceMultiplier = 0.65f;
+        [SerializeField, Range(0f, 1f)] private float maximumWallNormalY = 0.3f;
+        [SerializeField, Range(0f, 1f)] private float frontalBounceRetention = 0.2f;
+        [SerializeField, Range(0f, 1f)] private float sideBounceRetention = 0.95f;
 
         [Header("Debug")]
         [SerializeField] private bool showGizmos;
         [SerializeField] private bool stopBall;
 
-        private SphereCollider ballCollider;
         private bool isInteracting;
         private bool isGrounded;
         private Vector3 groundNormal = Vector3.up;
         private Vector3 dragStartPosition;
         private Plane interactionPlane;
-        private Rigidbody ballRigidbody;
+        private SphereCollider ballCollider;
+        private Rigidbody ballRb;
 
         private void Awake()
         {
-            groundLayerMask = LayerMask.GetMask("Ground");
-
             TryGetComponent(out ballCollider);
-            TryGetComponent(out ballRigidbody);
+            TryGetComponent(out ballRb);
             gameplayCamera = Camera.main;
 
             aimIndicator.useWorldSpace = true;
@@ -65,7 +70,7 @@ namespace GolfD.Gameplay
         private void Update()
         {
             Pointer pointer = Pointer.current;
-            if (pointer == null || gameplayCamera == null || ballRigidbody == null)
+            if (pointer == null || gameplayCamera == null || ballRb == null)
             {
                 return;
             }
@@ -73,7 +78,7 @@ namespace GolfD.Gameplay
             Vector2 pointerPosition = pointer.position.ReadValue();
 
             // Detects the initial press from either a mouse or touchscreen.
-            if (pointer.press.wasPressedThisFrame && !IsBallMoving() && IsPointerNearBall(pointerPosition))
+            if (pointer.press.wasPressedThisFrame && !IsBallMoving() && IsPointerNearBall(pointerPosition) && isGrounded)
             {
                 BeginInteraction(pointerPosition);
             }
@@ -96,7 +101,7 @@ namespace GolfD.Gameplay
 
         private void FixedUpdate()
         {
-            if (ballRigidbody == null)
+            if (ballRb == null)
             {
                 return;
             }
@@ -113,19 +118,19 @@ namespace GolfD.Gameplay
 
         private void ApplyDeaceleration()
         {
-            Vector3 velocity = ballRigidbody.linearVelocity;
+            Vector3 velocity = ballRb.linearVelocity;
 
             // Removes the velocity component perpendicular to the ground.
             Vector3 groundVelocity = Vector3.ProjectOnPlane(velocity, groundNormal);
             Vector3 decelerationForce = -groundVelocity.normalized * deceleration;
 
-            ballRigidbody.AddForce(decelerationForce, ForceMode.Acceleration);
+            ballRb.AddForce(decelerationForce, ForceMode.Acceleration);
 
             // Completely stops the ball when its movement becomes negligible.
-            if (ballRigidbody.linearVelocity.sqrMagnitude <= stopSpeedThreshold * stopSpeedThreshold)
+            if (ballRb.linearVelocity.sqrMagnitude <= stopSpeedThreshold * stopSpeedThreshold)
             {
-                ballRigidbody.linearVelocity = Vector3.zero;
-                ballRigidbody.angularVelocity = Vector3.zero;
+                ballRb.linearVelocity = Vector3.zero;
+                ballRb.angularVelocity = Vector3.zero;
             }
         }
 
@@ -149,7 +154,7 @@ namespace GolfD.Gameplay
 
         private bool IsBallMoving()
         {
-            return ballRigidbody.linearVelocity.sqrMagnitude > stopSpeedThreshold * stopSpeedThreshold;
+            return ballRb.linearVelocity.sqrMagnitude > stopSpeedThreshold * stopSpeedThreshold;
         }
 
         private bool IsPointerNearBall(Vector2 pointerPosition)
@@ -180,8 +185,6 @@ namespace GolfD.Gameplay
             {
                 aimIndicator.enabled = true;
             }
-
-            Debug.Log("Golf ball selected");
         }
 
         private void UpdateAimIndicator(Vector2 pointerPosition)
@@ -217,6 +220,8 @@ namespace GolfD.Gameplay
             DrawAimArrow(aimDirection, indicatorLength);
 
             aimIndicator.enabled = true;
+
+
         }
 
         private void DrawAimArrow(Vector3 direction, float length)
@@ -233,6 +238,22 @@ namespace GolfD.Gameplay
 
             aimIndicator.SetPosition(0, startPosition);
             aimIndicator.SetPosition(1, tipPosition);
+
+            Color aimColor = lenghtColorIndicator.Evaluate(length / maxIndicatorLength);
+
+            Gradient gradient = aimIndicator.colorGradient;
+
+            GradientColorKey[] colorKeys = gradient.colorKeys;
+            GradientAlphaKey[] alphaKeys = gradient.alphaKeys;
+
+            //Change the indicator color while preserving its alpha
+            for (int i = 0; i < colorKeys.Length; i++)
+            {
+                colorKeys[i].color = new Color(aimColor.r, aimColor.g, aimColor.b, colorKeys[i].color.a);
+            }
+
+            gradient.SetKeys(colorKeys, alphaKeys);
+            aimIndicator.colorGradient = gradient;
         }
 
         private void EndInteraction(Vector2 pointerPosition)
@@ -245,8 +266,6 @@ namespace GolfD.Gameplay
             }
 
             TryApplyShot(pointerPosition);
-
-            Debug.Log("Golf ball interaction ended");
         }
 
         private void TryApplyShot(Vector2 pointerPosition)
@@ -272,10 +291,8 @@ namespace GolfD.Gameplay
             Vector3 shotDirection = -pullDirection.normalized;
 
             // Converts drag distance into impulse while enforcing a maximum.
-            float shotImpulse = Mathf.Min(pullDistance * forceMultiplier, maxShotImpulse);
-            ballRigidbody.AddForce(shotDirection * shotImpulse, ForceMode.Impulse);
-
-            Debug.Log($"Golf shot applied. Impulse: {shotImpulse:F2}");
+            float shotImpulse = Mathf.Min(pullDistance * lengthMultiplier, maxIndicatorLength) * maxShotImpulse / maxIndicatorLength;
+            ballRb.AddForce(shotDirection * shotImpulse, ForceMode.Impulse);
         }
 
         private bool TryGetWorldPosition(Vector2 screenPosition, out Vector3 worldPosition)
@@ -291,6 +308,49 @@ namespace GolfD.Gameplay
 
             worldPosition = Vector3.zero;
             return false;
+        }
+
+        private void OnCollisionEnter(Collision collision)
+        {
+            if (ballRb == null || collision.contactCount == 0)
+            {
+                return;
+            }
+
+            // Only processes collisions with objects assigned to the Obstacle layer.
+            if ((obstacleLayerMask.value & (1 << collision.gameObject.layer)) == 0)
+            {
+                return;
+            }
+
+            ContactPoint contact = collision.GetContact(0);
+            Vector3 wallNormal = contact.normal;
+            Vector3 incomingVelocity = collision.thisLinearVelocity;
+
+            // Ignores contacts that are primarily horizontal.
+            if (Mathf.Abs(wallNormal.y) > maximumWallNormalY)
+            {
+                return;
+            }
+
+            Vector3 planarVelocity = new Vector3(incomingVelocity.x, 0f, incomingVelocity.z);
+            Vector3 planarNormal = new Vector3(wallNormal.x, 0f, wallNormal.z).normalized;
+            Vector3 reflectedVelocity = Vector3.Reflect(planarVelocity, planarNormal);
+
+            // Calculate how directly the ball hits the wall.
+            float impactAlignment = Mathf.Abs(Vector3.Dot(incomingVelocity.normalized, wallNormal));
+            // Determine how much velocity should be preserved, bigger alignment means less speed retention.
+            float speedRetention = Mathf.Lerp(-sideBounceRetention, -frontalBounceRetention, impactAlignment) * -1;
+
+            ballRb.linearVelocity = reflectedVelocity * speedRetention;
+        }
+
+        private void OnTriggerEnter(Collider other)
+        {
+            if (other.CompareTag("LevelEnd"))
+            {
+                Debug.Log("Level End");
+            }
         }
 
         private void OnDrawGizmosSelected()

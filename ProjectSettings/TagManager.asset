@@ -4,7 +4,8 @@
 TagManager:
   serializedVersion: 3
   tags:
-  - Grass
+  - LevelEnd
+  - GolfBall
   layers:
   - Default
   - TransparentFX
@@ -14,7 +15,7 @@ TagManager:
   - UI
   - Golfball
   - Ground
-  - 
+  - Obstacle
   - 
   - 
   - 
