@@ -204,9 +204,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Golfball
   gameplayCamera: {fileID: 0}
   aimIndicator: {fileID: 4056211333851120243}
-  interactionRadius: 0.075
-  lengthMultiplier: 1.5
-  maxIndicatorLength: 2.5
+  interactionRadius: 0.1
+  lengthMultiplier: 0.8
+  maxIndicatorLength: 6
   lenghtColorIndicator:
     serializedVersion: 2
     key0: {r: 1, g: 0.9556087, b: 0.4009434, a: 1}
@@ -237,12 +237,12 @@ MonoBehaviour:
     m_ColorSpace: 0
     m_NumColorKeys: 2
     m_NumAlphaKeys: 2
-  arrowHeadLength: 1
-  arrowHeadWidth: 0.12
-  indicatorHeight: 0.04
-  maxShotImpulse: 8
-  minPullDistance: 0.08
-  deceleration: 0.5
+  arrowHeadLength: 6
+  arrowHeadWidth: 1
+  indicatorHeight: 0
+  maxShotImpulse: 25
+  minPullDistance: 1
+  deceleration: 3
   stopSpeedThreshold: 0.05
   groundLayerMask:
     serializedVersion: 2

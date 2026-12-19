@@ -12375,7 +12375,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a8b9b9a82a47c3944840069fc7b604dc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GolfD.Tilemap.Tilemap3DTile
+  autoDetectFootprint: 0
+  autoFootprintCellSize: {x: 1, y: 1}
   footprintSize: {x: 9, y: 9}
+  footprintCenter: {x: 4, y: 4}
+  isRamp: 0
   collisionColliders:
   - {fileID: 6367987457487349722}
   - {fileID: 5091016510234571718}

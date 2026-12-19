@@ -14,5 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TilePalette3D
   prefabs:
   - {fileID: 3280204629139024154, guid: 32e17ef99755c64438faac7febed4aab, type: 3}
-  - {fileID: 3280204629139024154, guid: 894424af6f60dc94386068a7ede0c02c, type: 3}
+  - {fileID: 7759378622758832170, guid: aaab833e621f0df40aaa4a2fc8df6bb2, type: 3}
   - {fileID: 4144634321296587967, guid: 5cf530131015cc24095f76dba5c39947, type: 3}
+  - {fileID: 3280204629139024154, guid: 216ed6bac32282a4590c9c0075759324, type: 3}

@@ -11,10 +11,10 @@ GameObject:
   - component: {fileID: 920273008123846673}
   - component: {fileID: 5844197740980159841}
   - component: {fileID: 800015185380121160}
-  - component: {fileID: 1127183154143310042}
-  - component: {fileID: 4493142238519486274}
+  - component: {fileID: 903759058196297902}
+  - component: {fileID: -8867902824172127906}
   m_Layer: 7
-  m_Name: tile_GrassSquareTile1x1
+  m_Name: tile_WoodSquare1x1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -68,7 +68,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: ff1efc1fcb081784e8ab076be90ce8f3, type: 2}
+  - {fileID: 2100000, guid: 3025156842601924bbe938e9f53bda3e, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -92,7 +92,7 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!65 &1127183154143310042
+--- !u!65 &903759058196297902
 BoxCollider:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -111,9 +111,9 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 0.99999994, z: 1}
+  m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &4493142238519486274
+--- !u!114 &-8867902824172127906
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,5 +127,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GolfD.Tilemap.Tilemap3DTile
   footprintSize: {x: 1, y: 1}
   collisionColliders:
-  - {fileID: 1127183154143310042}
+  - {fileID: 903759058196297902}
   colliderSourceStates: []

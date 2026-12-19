@@ -1,5 +1,49 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7493880284268397
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7362252054227456139}
+  - component: {fileID: 7427385049037037550}
+  m_Layer: 7
+  m_Name: GolfBall Spawn Point
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7362252054227456139
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7493880284268397}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 1, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 920273008123846673}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7427385049037037550
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7493880284268397}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1fbcc3b84ddcda3469d18dd6a573e936, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GolfD.Scenario.GolfBallSpawnPoint
 --- !u!1 &3280204629139024154
 GameObject:
   m_ObjectHideFlags: 0
@@ -11,10 +55,10 @@ GameObject:
   - component: {fileID: 920273008123846673}
   - component: {fileID: 5844197740980159841}
   - component: {fileID: 800015185380121160}
-  - component: {fileID: 903759058196297902}
-  - component: {fileID: -8867902824172127906}
+  - component: {fileID: 1127183154143310042}
+  - component: {fileID: 4493142238519486274}
   m_Layer: 7
-  m_Name: tile_WoodSquareTile1x1
+  m_Name: tile_GrassBegin3x3
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -30,9 +74,10 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 3, y: 1, z: 3}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 7362252054227456139}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!33 &5844197740980159841
@@ -68,7 +113,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 3025156842601924bbe938e9f53bda3e, type: 2}
+  - {fileID: 2100000, guid: ff1efc1fcb081784e8ab076be90ce8f3, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -92,7 +137,7 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!65 &903759058196297902
+--- !u!65 &1127183154143310042
 BoxCollider:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -111,9 +156,9 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 0.99999994, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &-8867902824172127906
+--- !u!114 &4493142238519486274
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -125,7 +170,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a8b9b9a82a47c3944840069fc7b604dc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GolfD.Tilemap.Tilemap3DTile
-  footprintSize: {x: 1, y: 1}
+  autoDetectFootprint: 0
+  autoFootprintCellSize: {x: 1, y: 1}
+  footprintSize: {x: 3, y: 3}
+  footprintCenter: {x: 1, y: 1}
+  isRamp: 0
   collisionColliders:
-  - {fileID: 903759058196297902}
+  - {fileID: 1127183154143310042}
   colliderSourceStates: []

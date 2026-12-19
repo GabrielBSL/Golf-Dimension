@@ -1,75 +1,146 @@
-using System;
+
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace GolfD.Tilemap
 {
     /// <summary>
-    /// Stores the placement data for one tile instance. A tile can occupy multiple XZ grid cells,
-    /// but it is represented by a single entry in the Tilemap3D cell list.
+    /// Stores the placement data for one tile instance.
+    /// Footprint coordinates are stored after applying the tile's rotation.
     /// </summary>
-    [Serializable]
+    [System.Serializable]
     public class Tilemap3DCell
     {
         public Vector3Int position;
         public GameObject prefab;
         public GameObject instance;
 
-        [Tooltip("Number of grid cells occupied along X and Z.")]
+        [Tooltip("Occupied grid cells along X and Z after applying the tile rotation.")]
         public Vector2Int footprintSize = Vector2Int.one;
 
-        // Kept to preserve serialized data from earlier versions that cached source colliders.
-        // The current collider builder uses TileCollisionSurface meshes instead.
+        [Tooltip("Zero-based reference cell inside the tile footprint.")]
+        public Vector2Int footprintCenter;
+
+        [HideInInspector]
+        public bool usesReferenceCellPlacement;
+
+        [Range(0, 3)]
+        [Tooltip("Rotation around the local Y axis in quarter turns: 0, 90, 180 or 270 degrees.")]
+        public int rotationQuarterTurns;
+
+        // Retained for serialized compatibility with older Tilemap versions.
         [HideInInspector]
         public List<Collider> sourceColliders = new List<Collider>();
 
-        /// <summary>
-        /// Returns a valid footprint, including for legacy cells serialized before this field existed.
-        /// </summary>
         public Vector2Int FootprintSize => new Vector2Int(
             Mathf.Max(1, footprintSize.x),
             Mathf.Max(1, footprintSize.y)
         );
+
+        public bool HasStoredFootprintCenter => usesReferenceCellPlacement;
+
+        public Vector2Int FootprintCenter
+        {
+            get
+            {
+                Vector2Int size = FootprintSize;
+
+                if (!HasStoredFootprintCenter)
+                {
+                    return new Vector2Int(
+                        (size.x - 1) / 2,
+                        (size.y - 1) / 2
+                    );
+                }
+
+                return new Vector2Int(
+                    Mathf.Clamp(footprintCenter.x, 0, size.x - 1),
+                    Mathf.Clamp(footprintCenter.y, 0, size.y - 1)
+                );
+            }
+        }
+
+        public int RotationQuarterTurns =>
+            ((rotationQuarterTurns % 4) + 4) % 4;
+
+        public int RotationDegrees => RotationQuarterTurns * 90;
     }
 
     /// <summary>
-    /// Stores tilemap settings, placed tile data, and references to generated scene objects.
+    /// Stores grid settings, placed tiles, generated objects, and collision build status.
+    /// Vertical spacing between levels is fixed at one world unit.
     /// </summary>
     [DisallowMultipleComponent]
     public class Tilemap3D : MonoBehaviour
     {
+        private const float FixedLevelHeight = 1f;
+
         [Header("Grid Settings")]
         [SerializeField] private Vector2 cellSize = Vector2.one;
 
-        [SerializeField, HideInInspector]
-        private float levelHeight = 0.5f;
+        [Header("Generated Collider Layer")]
+        [SerializeField] private bool useTilemapLayerForGeneratedColliders = true;
+        [SerializeField] private int generatedColliderLayer;
 
         [Header("Generated Data")]
-        [SerializeField, HideInInspector]
-        private Transform generatedTilesRoot;
-
-        [SerializeField, HideInInspector]
-        private Transform generatedCollidersRoot;
-
-        [SerializeField, HideInInspector]
-        private string colliderAssetGuid;
+        [SerializeField, HideInInspector] private Transform generatedTilesRoot;
+        [SerializeField, HideInInspector] private Transform generatedCollidersRoot;
+        [SerializeField, HideInInspector] private string colliderAssetGuid;
 
         [SerializeField, HideInInspector]
         private List<Tilemap3DCell> cells = new List<Tilemap3DCell>();
+
+        [Header("Collision Build Status")]
+        [SerializeField, HideInInspector]
+        private bool collisionMeshesDirty = true;
 
         public Vector2 CellSize => new Vector2(
             Mathf.Max(0.01f, cellSize.x),
             Mathf.Max(0.01f, cellSize.y)
         );
 
-        public float LevelHeight => Mathf.Max(0.01f, levelHeight);
+        // Compatibility property. The vertical spacing is fixed and not configurable.
+        public float LevelHeight => FixedLevelHeight;
+
         public Transform GeneratedTilesRoot => generatedTilesRoot;
         public Transform GeneratedCollidersRoot => generatedCollidersRoot;
         public string ColliderAssetGuid => colliderAssetGuid;
         public List<Tilemap3DCell> Cells => cells;
 
+        public bool UseTilemapLayerForGeneratedColliders =>
+            useTilemapLayerForGeneratedColliders;
+
+        public int CustomGeneratedColliderLayer =>
+            Mathf.Clamp(generatedColliderLayer, 0, 31);
+
+        public int GeneratedColliderLayer =>
+            useTilemapLayerForGeneratedColliders
+                ? gameObject.layer
+                : CustomGeneratedColliderLayer;
+
         /// <summary>
-        /// Converts a single grid-cell coordinate into the center of that cell in local space.
+        /// True when tile placement has changed since the last collision mesh build.
+        /// </summary>
+        public bool CollisionMeshesDirty => collisionMeshesDirty;
+
+        /// <summary>
+        /// Marks generated collision geometry as outdated.
+        /// </summary>
+        public void MarkCollisionMeshesDirty()
+        {
+            collisionMeshesDirty = true;
+        }
+
+        /// <summary>
+        /// Marks generated collision geometry as up to date after a successful build.
+        /// </summary>
+        public void MarkCollisionMeshesBuilt()
+        {
+            collisionMeshesDirty = false;
+        }
+
+        /// <summary>
+        /// Converts grid coordinates to the local-space center of a single cell.
         /// </summary>
         public Vector3 GetCellLocalPosition(Vector3Int position)
         {
@@ -77,18 +148,20 @@ namespace GolfD.Tilemap
 
             return new Vector3(
                 position.x * size.x,
-                position.y * LevelHeight,
+                position.y * FixedLevelHeight,
                 position.z * size.y
             );
         }
 
         /// <summary>
-        /// Returns the local position for a tile whose pivot is centered on its footprint.
-        /// The tile position represents the minimum X/Z cell coordinate occupied by that tile.
+        /// Legacy placement method. Positions a tile at the geometric center of its footprint.
         /// </summary>
-        public Vector3 GetTileLocalPosition(Vector3Int anchorPosition, Vector2Int footprintSize)
+        public Vector3 GetTileLocalPosition(
+            Vector3Int anchorPosition,
+            Vector2Int footprintSize)
         {
             Vector2 size = CellSize;
+
             Vector2Int footprint = new Vector2Int(
                 Mathf.Max(1, footprintSize.x),
                 Mathf.Max(1, footprintSize.y)
@@ -99,13 +172,29 @@ namespace GolfD.Tilemap
 
             return new Vector3(
                 (anchorPosition.x + centerOffsetX) * size.x,
-                anchorPosition.y * LevelHeight,
+                anchorPosition.y * FixedLevelHeight,
                 (anchorPosition.z + centerOffsetZ) * size.y
             );
         }
 
         /// <summary>
-        /// Finds the tile that occupies a given grid cell. Returns -1 when the cell is empty.
+        /// Positions the Prefab root at the center of its configured reference cell.
+        /// </summary>
+        public Vector3 GetTileLocalPositionFromFootprintCenter(
+            Vector3Int anchorPosition,
+            Vector2Int footprintCenter)
+        {
+            Vector2 size = CellSize;
+
+            return new Vector3(
+                (anchorPosition.x + footprintCenter.x) * size.x,
+                anchorPosition.y * FixedLevelHeight,
+                (anchorPosition.z + footprintCenter.y) * size.y
+            );
+        }
+
+        /// <summary>
+        /// Finds the tile occupying a grid cell. Returns -1 when the cell is empty.
         /// </summary>
         public int FindTileIndexAtPosition(Vector3Int position)
         {
@@ -119,8 +208,10 @@ namespace GolfD.Tilemap
                 }
 
                 Vector2Int footprint = cell.FootprintSize;
+
                 bool insideX = position.x >= cell.position.x &&
                                position.x < cell.position.x + footprint.x;
+
                 bool insideZ = position.z >= cell.position.z &&
                                position.z < cell.position.z + footprint.y;
 
@@ -133,18 +224,20 @@ namespace GolfD.Tilemap
             return -1;
         }
 
-        /// <summary>
-        /// Legacy alias retained for existing editor scripts and integrations.
-        /// It now resolves any occupied cell within a multi-cell tile footprint.
-        /// </summary>
+        // Legacy alias retained for integrations using the previous method name.
         public int FindCellIndex(Vector3Int position)
         {
             return FindTileIndexAtPosition(position);
         }
 
-        public void SetLevelHeight(float value)
+        public void SetUseTilemapLayerForGeneratedColliders(bool value)
         {
-            levelHeight = Mathf.Max(0.01f, value);
+            useTilemapLayerForGeneratedColliders = value;
+        }
+
+        public void SetGeneratedColliderLayer(int value)
+        {
+            generatedColliderLayer = Mathf.Clamp(value, 0, 31);
         }
 
         public void SetGeneratedTilesRoot(Transform root)

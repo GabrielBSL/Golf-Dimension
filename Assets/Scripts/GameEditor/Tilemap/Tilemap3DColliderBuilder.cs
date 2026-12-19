@@ -8,9 +8,9 @@ using UnityEngine.Rendering;
 namespace GolfD.GameEditor.Tilemap
 {
     /// <summary>
-    /// Builds one static MeshCollider for each edge-connected group of occupied tile cells
-    /// on the same level. Explicit tile Collider sources are preferred; legacy
-    /// TileCollisionSurface components remain supported for existing Prefabs.
+    /// Builds one static MeshCollider for each connected group of tiles. Normal tiles connect
+    /// across same-level edges, while ramp tiles connect only through their lower edge and
+    /// their configured upper landing edge.
     /// </summary>
     public static class Tilemap3DColliderBuilder
     {
@@ -70,19 +70,23 @@ namespace GolfD.GameEditor.Tilemap
                     continue;
                 }
 
-                int level = islands[i][0].position.y;
+                GetIslandLevelRange(islands[i], out int minimumLevel, out int maximumLevel);
+                string levelLabel = minimumLevel == maximumLevel
+                    ? $"Level_{minimumLevel}"
+                    : $"Levels_{minimumLevel}_to_{maximumLevel}";
+
                 string assetPath = AssetDatabase.GenerateUniqueAssetPath(
-                    $"{assetFolder}/Island_{generatedIslandCount:D3}_Level_{level}.asset"
+                    $"{assetFolder}/Island_{generatedIslandCount:D3}_{levelLabel}.asset"
                 );
 
-                combinedMesh.name = $"TilemapCollision_Island_{generatedIslandCount:D3}_Level_{level}";
+                combinedMesh.name = $"TilemapCollision_Island_{generatedIslandCount:D3}_{levelLabel}";
                 AssetDatabase.CreateAsset(combinedMesh, assetPath);
 
                 GameObject colliderObject = new GameObject(
-                    $"Collider Island {generatedIslandCount + 1} (Level {level})"
+                    $"Collider Island {generatedIslandCount + 1} ({levelLabel})"
                 );
 
-                colliderObject.layer = tilemap.gameObject.layer;
+                colliderObject.layer = tilemap.GeneratedColliderLayer;
                 colliderObject.transform.SetParent(colliderRoot, false);
 
                 MeshCollider meshCollider = colliderObject.AddComponent<MeshCollider>();
@@ -170,18 +174,21 @@ namespace GolfD.GameEditor.Tilemap
         }
 
         /// <summary>
-        /// Expands each tile footprint into occupied grid cells, then groups those cells using
-        /// four-way XZ adjacency. Different Y levels are always kept in separate islands.
-        /// Each Tilemap3DCell is included only once in its resulting island.
+        /// Expands tile footprints into occupied cells and builds a graph of tile connections.
+        /// Same-level connections use four-way XZ adjacency; ramp metadata can connect an
+        /// uphill edge to a tile on a different level. Each tile is included only once per island.
         /// </summary>
         private static List<List<Tilemap3DCell>> FindConnectedIslands(Tilemap3D tilemap)
         {
             Dictionary<Vector3Int, Tilemap3DCell> occupiedCells =
                 new Dictionary<Vector3Int, Tilemap3DCell>();
 
+            HashSet<Tilemap3DCell> placedTiles = new HashSet<Tilemap3DCell>();
+
+            // Expand each tile footprint into occupied cells. A multi-cell tile remains one graph node.
             foreach (Tilemap3DCell cell in tilemap.Cells)
             {
-                if (cell == null || cell.instance == null)
+                if (cell == null || cell.instance == null || !placedTiles.Add(cell))
                 {
                     continue;
                 }
@@ -214,10 +221,15 @@ namespace GolfD.GameEditor.Tilemap
                 }
             }
 
-            HashSet<Vector3Int> visited = new HashSet<Vector3Int>();
-            List<List<Tilemap3DCell>> islands = new List<List<Tilemap3DCell>>();
+            Dictionary<Tilemap3DCell, HashSet<Tilemap3DCell>> adjacency =
+                new Dictionary<Tilemap3DCell, HashSet<Tilemap3DCell>>();
 
-            Vector3Int[] directions =
+            foreach (Tilemap3DCell tile in placedTiles)
+            {
+                adjacency.Add(tile, new HashSet<Tilemap3DCell>());
+            }
+
+            Vector3Int[] sameLevelDirections =
             {
                 Vector3Int.right,
                 Vector3Int.left,
@@ -225,44 +237,327 @@ namespace GolfD.GameEditor.Tilemap
                 new Vector3Int(0, 0, -1)
             };
 
+            // Connect tiles whose occupied cells share an XZ edge on the same level.
             foreach (KeyValuePair<Vector3Int, Tilemap3DCell> occupiedCell in occupiedCells)
             {
-                if (visited.Contains(occupiedCell.Key))
+                foreach (Vector3Int direction in sameLevelDirections)
+                {
+                    Vector3Int neighbourPosition = occupiedCell.Key + direction;
+
+                    if (!occupiedCells.TryGetValue(neighbourPosition, out Tilemap3DCell neighbourTile) ||
+                        neighbourTile == occupiedCell.Value)
+                    {
+                        continue;
+                    }
+
+                    if (!CanConnectAtSameLevel(
+                        occupiedCell.Value,
+                        neighbourTile,
+                        new Vector2Int(direction.x, direction.z)
+                    ))
+                    {
+                        continue;
+                    }
+
+                    AddTileConnection(adjacency, occupiedCell.Value, neighbourTile);
+                }
+            }
+
+            // A ramp explicitly links its uphill edge to tiles at the configured upper level.
+            foreach (Tilemap3DCell tile in placedTiles)
+            {
+                if (tile.instance == null)
                 {
                     continue;
                 }
 
-                Queue<Vector3Int> queue = new Queue<Vector3Int>();
-                HashSet<Tilemap3DCell> islandTiles = new HashSet<Tilemap3DCell>();
+                Tilemap3DTile tileDefinition = tile.instance.GetComponent<Tilemap3DTile>();
 
-                queue.Enqueue(occupiedCell.Key);
-                visited.Add(occupiedCell.Key);
+                if (tileDefinition == null || !tileDefinition.IsRamp)
+                {
+                    continue;
+                }
+
+                ConnectRampToUpperTiles(
+                    tile,
+                    tileDefinition,
+                    occupiedCells,
+                    adjacency
+                );
+            }
+
+            // Build connected components over tile nodes rather than individual cells.
+            HashSet<Tilemap3DCell> visited = new HashSet<Tilemap3DCell>();
+            List<List<Tilemap3DCell>> islands = new List<List<Tilemap3DCell>>();
+
+            foreach (Tilemap3DCell startTile in placedTiles)
+            {
+                if (visited.Contains(startTile))
+                {
+                    continue;
+                }
+
+                Queue<Tilemap3DCell> queue = new Queue<Tilemap3DCell>();
+                List<Tilemap3DCell> island = new List<Tilemap3DCell>();
+
+                queue.Enqueue(startTile);
+                visited.Add(startTile);
 
                 while (queue.Count > 0)
                 {
-                    Vector3Int currentPosition = queue.Dequeue();
-                    islandTiles.Add(occupiedCells[currentPosition]);
+                    Tilemap3DCell currentTile = queue.Dequeue();
+                    island.Add(currentTile);
 
-                    foreach (Vector3Int direction in directions)
+                    foreach (Tilemap3DCell neighbour in adjacency[currentTile])
                     {
-                        Vector3Int neighbourPosition = currentPosition + direction;
-
-                        if (neighbourPosition.y != currentPosition.y ||
-                            visited.Contains(neighbourPosition) ||
-                            !occupiedCells.ContainsKey(neighbourPosition))
+                        if (visited.Add(neighbour))
                         {
-                            continue;
+                            queue.Enqueue(neighbour);
                         }
-
-                        visited.Add(neighbourPosition);
-                        queue.Enqueue(neighbourPosition);
                     }
                 }
 
-                islands.Add(new List<Tilemap3DCell>(islandTiles));
+                islands.Add(island);
             }
 
             return islands;
+        }
+
+        /// <summary>
+        /// Allows ordinary tiles to connect along any shared edge. A ramp tile only connects
+        /// to a same-level neighbour along its downhill edge; its uphill edge is connected
+        /// separately to the landing at the higher level.
+        /// </summary>
+        private static bool CanConnectAtSameLevel(
+            Tilemap3DCell first,
+            Tilemap3DCell second,
+            Vector2Int directionFromFirstToSecond)
+        {
+            if (!RampAllowsLowerEdgeConnection(first, directionFromFirstToSecond))
+            {
+                return false;
+            }
+
+            return RampAllowsLowerEdgeConnection(second, -directionFromFirstToSecond);
+        }
+
+        private static bool RampAllowsLowerEdgeConnection(
+            Tilemap3DCell cell,
+            Vector2Int directionToNeighbour)
+        {
+            if (cell.instance == null)
+            {
+                return false;
+            }
+
+            Tilemap3DTile definition = cell.instance.GetComponent<Tilemap3DTile>();
+
+            if (definition == null || !definition.IsRamp)
+            {
+                return true;
+            }
+
+            Vector2Int uphillDirection = GetRotatedRampDirection(
+                definition.RampRiseDirection,
+                cell.RotationQuarterTurns
+            );
+
+            Vector2Int downhillDirection = -uphillDirection;
+            return directionToNeighbour == downhillDirection;
+        }
+
+        /// <summary>
+        /// Adds an undirected connection between two distinct tile nodes.
+        /// </summary>
+        private static void AddTileConnection(
+            Dictionary<Tilemap3DCell, HashSet<Tilemap3DCell>> adjacency,
+            Tilemap3DCell first,
+            Tilemap3DCell second)
+        {
+            if (first == null || second == null || first == second)
+            {
+                return;
+            }
+
+            if (!adjacency.TryGetValue(first, out HashSet<Tilemap3DCell> firstNeighbours) ||
+                !adjacency.TryGetValue(second, out HashSet<Tilemap3DCell> secondNeighbours))
+            {
+                return;
+            }
+
+            firstNeighbours.Add(second);
+            secondNeighbours.Add(first);
+        }
+
+        /// <summary>
+        /// Connects a ramp tile to occupied cells immediately beyond its uphill edge, at the upper level.
+        /// The ramp is anchored at its lower level; its direction is authored in Prefab-local space and
+        /// rotated by the placement's quarter-turn value.
+        /// </summary>
+        private static void ConnectRampToUpperTiles(
+            Tilemap3DCell rampCell,
+            Tilemap3DTile rampDefinition,
+            Dictionary<Vector3Int, Tilemap3DCell> occupiedCells,
+            Dictionary<Tilemap3DCell, HashSet<Tilemap3DCell>> adjacency)
+        {
+            Vector2Int direction = GetRotatedRampDirection(
+                rampDefinition.RampRiseDirection,
+                rampCell.RotationQuarterTurns
+            );
+
+            Vector2Int footprint = rampCell.FootprintSize;
+            int upperLevel = rampCell.position.y + rampDefinition.RampRiseLevels;
+
+            if (direction.x > 0)
+            {
+                int upperEdgeX = rampCell.position.x + footprint.x;
+
+                for (int z = 0; z < footprint.y; z++)
+                {
+                    ConnectUpperCell(
+                        rampCell,
+                        new Vector3Int(upperEdgeX, upperLevel, rampCell.position.z + z),
+                        occupiedCells,
+                        adjacency
+                    );
+                }
+            }
+            else if (direction.x < 0)
+            {
+                int upperEdgeX = rampCell.position.x - 1;
+
+                for (int z = 0; z < footprint.y; z++)
+                {
+                    ConnectUpperCell(
+                        rampCell,
+                        new Vector3Int(upperEdgeX, upperLevel, rampCell.position.z + z),
+                        occupiedCells,
+                        adjacency
+                    );
+                }
+            }
+            else if (direction.y > 0)
+            {
+                int upperEdgeZ = rampCell.position.z + footprint.y;
+
+                for (int x = 0; x < footprint.x; x++)
+                {
+                    ConnectUpperCell(
+                        rampCell,
+                        new Vector3Int(rampCell.position.x + x, upperLevel, upperEdgeZ),
+                        occupiedCells,
+                        adjacency
+                    );
+                }
+            }
+            else
+            {
+                int upperEdgeZ = rampCell.position.z - 1;
+
+                for (int x = 0; x < footprint.x; x++)
+                {
+                    ConnectUpperCell(
+                        rampCell,
+                        new Vector3Int(rampCell.position.x + x, upperLevel, upperEdgeZ),
+                        occupiedCells,
+                        adjacency
+                    );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Adds a ramp-to-landing connection when an occupied tile exists at the target upper cell.
+        /// </summary>
+        private static void ConnectUpperCell(
+            Tilemap3DCell rampCell,
+            Vector3Int upperPosition,
+            Dictionary<Vector3Int, Tilemap3DCell> occupiedCells,
+            Dictionary<Tilemap3DCell, HashSet<Tilemap3DCell>> adjacency)
+        {
+            if (occupiedCells.TryGetValue(upperPosition, out Tilemap3DCell upperTile))
+            {
+                AddTileConnection(adjacency, rampCell, upperTile);
+            }
+        }
+
+        /// <summary>
+        /// Rotates the Prefab-local cardinal uphill direction into Tilemap-local grid coordinates.
+        /// A positive Unity Y quarter-turn maps local +X to -Z and local +Z to +X.
+        /// </summary>
+        private static Vector2Int GetRotatedRampDirection(
+            Tilemap3DRampDirection rampDirection,
+            int rotationQuarterTurns)
+        {
+            Vector2Int direction;
+
+            switch (rampDirection)
+            {
+                case Tilemap3DRampDirection.PositiveX:
+                    direction = Vector2Int.right;
+                    break;
+                case Tilemap3DRampDirection.NegativeX:
+                    direction = Vector2Int.left;
+                    break;
+                case Tilemap3DRampDirection.NegativeZ:
+                    direction = Vector2Int.down;
+                    break;
+                default:
+                    direction = Vector2Int.up;
+                    break;
+            }
+
+            int normalizedTurns = ((rotationQuarterTurns % 4) + 4) % 4;
+
+            for (int i = 0; i < normalizedTurns; i++)
+            {
+                direction = new Vector2Int(direction.y, -direction.x);
+            }
+
+            return direction;
+        }
+
+        /// <summary>
+        /// Returns the lowest and highest logical levels represented by the island, including ramp destinations.
+        /// </summary>
+        private static void GetIslandLevelRange(
+            List<Tilemap3DCell> island,
+            out int minimumLevel,
+            out int maximumLevel)
+        {
+            minimumLevel = int.MaxValue;
+            maximumLevel = int.MinValue;
+
+            foreach (Tilemap3DCell cell in island)
+            {
+                minimumLevel = Mathf.Min(minimumLevel, cell.position.y);
+                maximumLevel = Mathf.Max(maximumLevel, cell.position.y);
+
+                if (cell.instance == null)
+                {
+                    continue;
+                }
+
+                Tilemap3DTile definition = cell.instance.GetComponent<Tilemap3DTile>();
+
+                if (definition != null && definition.IsRamp)
+                {
+                    maximumLevel = Mathf.Max(
+                        maximumLevel,
+                        cell.position.y + definition.RampRiseLevels
+                    );
+                }
+            }
+
+            if (minimumLevel == int.MaxValue)
+            {
+                minimumLevel = 0;
+            }
+
+            if (maximumLevel == int.MinValue)
+            {
+                maximumLevel = minimumLevel;
+            }
         }
 
         /// <summary>
@@ -641,7 +936,7 @@ namespace GolfD.GameEditor.Tilemap
         private static Transform CreateColliderRoot(Tilemap3D tilemap)
         {
             GameObject root = new GameObject("Generated Colliders");
-            root.layer = tilemap.gameObject.layer;
+            root.layer = tilemap.GeneratedColliderLayer;
             root.transform.SetParent(tilemap.transform, false);
             root.transform.localPosition = Vector3.zero;
             root.transform.localRotation = Quaternion.identity;
